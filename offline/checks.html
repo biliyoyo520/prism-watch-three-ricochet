@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-+OkGs8KNcJfeYvs6nD8AU1cC/TL3kT6iOpptVoyxTIo=' 'sha256-j6bxLUNs5rxwem5DdKIE4tAa/G/Tb5Ki6Cc3k7KKRAM=' 'sha256-3K2BD265GnoLK/J1Ee4J+rRlNtq77qN6SQTCP7Xn1b8=' 'sha256-ThDEi/irQWYQNwUDBfm+mkKbPFIq6qxHJfo7hOxJjsc=' 'sha256-creldxAJKAs+ijRDvVCdFaFbi0Qm9IpGpoC507/sjt8=' 'sha256-OhHyFm7p+xIFEvyp5Q8ZF/srGuXGHr1ZVF0aM66tSA0='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>折光哨站 · 参考实现自动验收</title>
+  <style>*{box-sizing:border-box}
+:root{color-scheme:dark;--muted:#a9bdd8;--edge:#344862;--green:#73f0cf;--red:#ffab97}
+body{margin:0;background:#0a1221;color:#e8f2ff;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(96%,1120px);margin:22px auto 42px}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,3vw,30px)}h2{font-size:19px}
+small{font:700 12px Consolas,monospace;letter-spacing:.13em;color:var(--green)}
+header,nav,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+button,input,summary,label{cursor:pointer;accent-color:var(--green)}
+button{border:1px solid #456080;border-radius:8px;color:#eff8ff;background:#263f60;font:inherit;padding:7px 14px}
+button:first-child{background:var(--green);color:#082129;font-weight:700}
+:focus-visible{outline:2px solid #ffe073;outline-offset:3px}
+section{margin-top:16px}
+.summary{background:#15243b;border:1px solid var(--edge);border-radius:14px;padding:17px}
+#groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:12px 0}
+#groups div{background:#0b182c;padding:10px 12px;border-radius:8px;font-size:14px;white-space:pre-line}
+#groups strong{display:block;color:#f0f7ff;margin-bottom:3px}
+#rows{margin:10px 0}
+details{border:1px solid var(--edge);background:#101d31;border-radius:8px;margin:0 0 8px;overflow:hidden}
+summary{padding:9px 13px;background:#17283f;font-weight:600;overflow-wrap:anywhere}
+summary:hover{background:#203652}
+p{font-size:14px;color:var(--muted);margin:5px 0}
+.ok{color:var(--green)}.bad{color:var(--red)}
+code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 Consolas,"Microsoft YaHei",monospace}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:8px 13px}
+.data{padding:12px 14px;overflow-wrap:anywhere}
+.scroll{overflow:auto;max-height:464px;border:1px solid var(--edge);border-radius:5px;margin-top:8px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+td,th{padding:7px;border:1px solid var(--edge);vertical-align:top;overflow-wrap:anywhere;text-align:left}
+th{position:sticky;top:0;background:#243a58}
+th:first-child{width:18%}
+@media(max-width:670px){.compare{grid-template-columns:1fr}.data{padding:8px}table{min-width:645px}.summary{padding:12px}}</style>
+</head>
+<body>
+<main>
+<header>
+  <div><small>PRISM WATCH　/　RULE TESTS</small><h1>折光哨站 · 参考实现</h1></div>
+  <nav><button id="again">重新运行</button><button id="export" disabled>保存报告</button></nav>
+</header>
+<section class="summary" aria-label="规则测试概览">
+  <h2 id="total" role="status">正在加载。如果未出现结果，请确认工程已完整解压。</h2>
+  <div id="groups"></div>
+  <p>此页仅计算规则分。最终每组还须通过对应的 Agent 试玩，五组全过才计 10 分。</p>
+</section>
+<section>
+  <div class="bar"><h2>逐项核对</h2><label><input id="failOnly" type="checkbox"> 只看失败</label></div>
+  <p>末态依次为步号、结果、生命、弹药、左右塔耐久、命中日志。失败时直接显示首个不一致字段。展开条目可查看全部操作与逐步状态。</p>
+  <div id="rows"></div>
+</section>
+</main>
+<script>/* Coordinates are [x, z]. No routes or update rules here. */
+(function (root) {
+  'use strict'
+  function freeze(obj) {
+    for (const v of Object.values(obj)) {
+      if (v && typeof v === 'object') freeze(v)
+    }
+    return Object.freeze(obj)
+  }
+  const maps = freeze({
+    width: 11, height: 9, spawn: [5, 7], hp: 2, limit: 180, stepMs: 100,
+    wall: [[2,5],[5,5],[8,5]], cooldown: {move: 2, fire: 6, flip: 10},
+    maxReflections: 6, mirrorPeriod: 12,
+    levels: {
+      1: {name: '借光', ammo: 12, armor: 1, needed: 1, sweep: 30, warn: 10,
+          towers: [[1,2],[9,2]], relay: [5,2], A: [[3,2],[7,2]], B: []},
+      2: {name: '双折', ammo: 8, armor: 2, needed: 2, sweep: 20, warn: 6,
+          towers: [[1,1],[9,1]], relay: [5,4], A: [[3,4],[7,4]], B: [[1,4],[9,4]]}
+    }
+  })
+  if (typeof module !== 'undefined' && module.exports) module.exports = maps
+  else root.PrismMaps = maps
+})(globalThis)</script>
+<script>/* One mutable model for interactive play, input replay and headless tests.
+   Returning visual events is optional. No view is needed to run a tick. */
+(function (root) {
+  'use strict'
+  const node = typeof module !== 'undefined' && module.exports
+  const maps = node ? require('../starter/maps.js') : root.PrismMaps
+  const vectors = [[0,-1],[-1,0],[0,1],[1,0]]
+  function start(h=1) {
+    if (h!==1 && h!==2) throw new RangeError('Level must be 1 or 2')
+    const level = maps.levels[h]
+    return {h, t:0, x:maps.spawn[0], z:maps.spawn[1], hp:maps.hp, ammo:level.ammo,
+      a:1, b:[level.armor,level.armor], m:0, f:0, q:0,
+      bolts:[], log:[], axis:'', lock:null, end:''}
+  }
+
+  const here = (point,x,z) => point[0]===x && point[1]===z
+  const has = (cells,x,z) => cells.some(p => here(p,x,z))
+  function tile(s,x,z) {
+    if (x<0 || z<0 || x>=maps.width || z>=maps.height) return 'edge'
+    if (has(maps.wall,x,z)) return 'wall'
+    const level = maps.levels[s.h]
+    if (here(level.relay,x,z)) return 'relay'
+    if (has(level.A,x,z)) return 'A'
+    if (has(level.B,x,z)) return 'B'
+    const tower = level.towers.findIndex(p => here(p,x,z))
+    return tower>=0 && s.b[tower]>0 ? tower : null
+  }
+  function autoMirror(time) {
+    return Math.floor(time/maps.mirrorPeriod)%2 ? -1 : 1
+  }
+  function act(s,key) {
+    if (s.end || typeof key!=='string' || key.length!==1) return false
+    const cd = maps.cooldown
+    if (key==='Q') {
+      if (s.t<s.q) return false
+      s.a = -s.a
+      s.q = s.t + cd.flip
+      return true
+    }
+    const index = 'WASDIJKL'.indexOf(key)
+    if (index<0) return false
+    const [dx,dz] = vectors[index%4]
+    if (index<4) {
+      if (s.t<s.m || tile(s,s.x+dx,s.z+dz)!==null) return false
+      s.x += dx
+      s.z += dz
+      s.m = s.t + cd.move
+    } else {
+      if (s.t<s.f || !s.ammo) return false
+      s.bolts.push([s.x,s.z,dx,dz,0])
+      s.ammo--
+      s.f = s.t + cd.fire
+    }
+    return true
+  }
+
+  // Advance exactly one cell. The next substep will see any changed heading.
+  function moveBolt(s,p,events,sub) {
+    const [x0,z0,dx,dz] = p
+    const x = p[0] += dx
+    const z = p[1] += dz
+    const at = tile(s,x,z)
+    const event = {type:'flight',sub,x0,z0,x,z,at,reflections:p[4]}
+    events.push(event)
+    if (at===null) return true
+    if (at==='A' || at==='B') {
+      const turn = at==='A' ? s.a : autoMirror(s.t)
+      p[2] = turn * dz || 0
+      p[3] = turn * dx || 0
+      event.direction = [p[2],p[3]]
+      event.reflections = ++p[4]
+      event.expired = p[4]>maps.maxReflections
+      return !event.expired
+    }
+    if (at==='relay') s.end = 'relay'
+    if (typeof at==='number') {
+      event.penetrated = p[4]>=maps.levels[s.h].needed
+      if (event.penetrated) {
+        s.b[at]--
+        s.log.push([s.t,at,s.b[at]])
+        if (s.b[0]===0 && s.b[1]===0) s.end = 'win'
+      }
+    }
+    return false
+  }
+  function tick(s) {
+    const events = []
+    if (s.end) return events
+    const level = maps.levels[s.h]
+    s.t++
+    for (let sub=1; sub<=2; sub++) {
+      const kept = []
+      for (const bolt of s.bolts) {
+        // Preserve untouched later projectiles if this substep ends the game.
+        if (s.end || moveBolt(s,bolt,events,sub)) kept.push(bolt)
+      }
+      s.bolts = kept
+      if (s.end) return events
+    }
+    const phase = s.t%level.sweep
+    if (phase===level.sweep-level.warn) {
+      s.axis = Math.floor(s.t/level.sweep)%2 ? 'x' : 'z'
+      s.lock = s[s.axis]
+      events.push({type:'lock',axis:s.axis,lock:s.lock})
+    }
+    if (phase===0) {
+      const hit = s[s.axis]===s.lock
+      events.push({type:'sweep',axis:s.axis,lock:s.lock,hit})
+      if (hit && --s.hp===0) s.end='hit'
+      s.axis = ''
+    }
+    if (s.t===maps.limit && !s.end) s.end='time'
+    return events
+  }
+  const api = Object.freeze({start,act,tick,autoMirror,tile})
+  if (node) module.exports=api
+  else root.PrismRules=api
+})(globalThis)</script>
+<script>/* Independent specification model. No dependency on any starter or game file.
+   It uses character maps, a cardinal-direction table and explicit hazard rounds. */
+(function (root) {
+  'use strict'
+  const field = {
+    1:['...........','...........','.L.A.C.A.R.','...........','...........',
+       '..#..#..#..','...........','...........','...........'],
+    2:['...........','.L.......R.','...........','...........','.B.A.C.A.B.',
+       '..#..#..#..','...........','...........','...........']
+  }
+  const attacks = {
+    1:[[20,30,'z'],[50,60,'x'],[80,90,'z'],[110,120,'x'],[140,150,'z'],[170,180,'x']],
+    2:[[14,20,'z'],[34,40,'x'],[54,60,'z'],[74,80,'x'],[94,100,'z'],
+       [114,120,'x'],[134,140,'z'],[154,160,'x'],[174,180,'z']]
+  }
+  const slashSteps = [12,36,60,84,108,132,156,180]
+  const cardinal = [[0,-1],[1,0],[0,1],[-1,0]]
+  const backslash = [3,2,1,0], slash = [1,0,3,2]
+  const initial = {
+    1:{h:1,t:0,x:5,z:7,hp:2,ammo:12,a:1,b:[1,1],m:0,f:0,q:0,bolts:[],log:[],axis:'',lock:null,end:''},
+    2:{h:2,t:0,x:5,z:7,hp:2,ammo:8,a:1,b:[2,2],m:0,f:0,q:0,bolts:[],log:[],axis:'',lock:null,end:''}
+  }
+  function start(h=1) {
+    if (h!==1 && h!==2) throw new RangeError('unknown map')
+    return JSON.parse(JSON.stringify(initial[h]))
+  }
+  function read(s,x,z) {
+    const mark=field[s.h][z]?.[x]
+    if (mark==='L' && !s.b[0] || mark==='R' && !s.b[1]) return '.'
+    return mark || '#'
+  }
+  function act(s,key) {
+    if (s.end || typeof key!=='string' || key.length!==1) return false
+    const direction='WDSA'.indexOf(key)
+    const shot='ILKJ'.indexOf(key)
+    if (direction!==-1 && s.m<=s.t) {
+      const col=s.x+cardinal[direction][0], row=s.z+cardinal[direction][1]
+      if (read(s,col,row)!=='.') return false
+      Object.assign(s,{m:s.t+2,x:col,z:row})
+      return true
+    }
+    if (shot!==-1 && s.f<=s.t && s.ammo>0) {
+      s.bolts=s.bolts.concat([[s.x,s.z,...cardinal[shot],0]])
+      Object.assign(s,{ammo:s.ammo-1,f:s.t+6})
+      return true
+    }
+    if (key==='Q' && s.q<=s.t) {
+      Object.assign(s,{a:s.a===1?-1:1,q:s.t+10})
+      return true
+    }
+    return false
+  }
+  function tick(s) {
+    if (s.end) return
+    const instant=s.t+1
+    s.t=instant
+    const diagonal={A:s.a<0,B:slashSteps.some(first=>instant>=first && instant<first+12)}
+    // Remove consumed shots at the current index before progressing to the next.
+    for (let phase=0;phase<2;phase++) {
+      let i=0
+      while (i<s.bolts.length) {
+        const [u,v,dx,dz,bounce]=s.bolts[i]
+        const x=u+dx,z=v+dz
+        const mark=read(s,x,z)
+        if (mark==='.') {
+          s.bolts[i++]=[x,z,dx,dz,bounce]
+          continue
+        }
+        if ((mark==='A'||mark==='B') && bounce<6) {
+          const index=cardinal.findIndex(d=>d[0]===dx && d[1]===dz)
+          const outgoing=(diagonal[mark]?slash:backslash)[index]
+          s.bolts[i++]=[x,z,...cardinal[outgoing],bounce+1]
+          continue
+        }
+        s.bolts.splice(i,1)
+        if (mark==='C') { s.end='relay';return }
+        if ((mark==='L'||mark==='R') && bounce>=(s.h===1?1:2)) {
+          const target=mark==='L'?0:1
+          s.b[target]=s.b[target]-1
+          s.log=s.log.concat([[instant,target,s.b[target]]])
+          if (s.b[0]+s.b[1]===0) { s.end='win';return }
+        }
+      }
+    }
+    for (const [lock,shot,axis] of attacks[s.h]) {
+      if (instant===lock) Object.assign(s,{axis,lock:s[axis]})
+      if (instant===shot) {
+        if (s[axis]===s.lock) s.hp-=1
+        s.axis=''
+        if (s.hp===0) { s.end='hit';return }
+      }
+    }
+    if (instant===180) s.end='time'
+  }
+  const api=Object.freeze({start,act,tick})
+  if (typeof module!=='undefined' && module.exports) module.exports=api
+  else root.PrismOracle=api
+})(globalThis)</script>
+<script>/* Fixed test vectors, hand-written checkpoints and timing windows.
+   No route, map or output is imported from the submission. */
+(function (root) {
+  'use strict'
+  const all=[]
+  const add=(group,name,h,to,orders,fixed,setup={})=>{
+    const n=1+all.filter(c=>c.group===group).length
+    all.push({group,id:group+'-'+String(n).padStart(2,'0'),name,h,to,orders,fixed,setup})
+  }
+  const a={0:'A',5:'A',10:'I',15:'D',20:'D',25:'W',30:'D',35:'D',45:'I'}
+  const b={0:'A',3:'A',6:'I',16:'W',22:'I',26:'D',29:'D',32:'D',35:'DQ',36:'I',42:'I'}
+  const firstHit=[[14,0,0]], twoHits=[[14,0,0],[48,1,0]]
+  const winLog=[[10,0,1],[26,0,0],[40,1,1],[46,1,0]]
+  const lossLog=[[10,0,1],[40,1,1],[46,1,0]]
+  const light={end:'win',hp:2,ammo:10,b:[0,0],log:twoHits}
+  const relay={end:'relay',hp:2,ammo:10,b:[0,1],log:firstHit}
+  const dual={end:'win',hp:2,ammo:4,b:[0,0],log:winLog}
+  const loss={end:'hit',hp:0,ammo:4,b:[1,0],log:lossLog}
+
+  add('R1','初始上射 · 第二子步遇墙',1,1,{0:'I'},{
+    0:{ammo:11,f:6,bolts:[[5,7,0,-1,0]]},1:{ammo:11,bolts:[],log:[]}
+  })
+  add('R1','三种独立冷却 · 拒绝重按与边界恢复',1,10,
+    {0:'AIQDIQ',1:'DIQ',2:'D',5:'QK',6:'KQ',9:'Q',10:'Q'},{
+      0:{x:4,z:7,m:2,f:6,q:10,a:-1,ammo:11},2:{x:5,m:4},
+      5:{ammo:11,q:10},6:{ammo:10,f:12},9:{a:-1},10:{a:1,q:20}
+    })
+  add('R1','撞墙不占冷却 · 同步改向',1,3,{0:'W',2:'WA'},{2:{x:4,z:6,m:4}})
+  add('R1','越界与不同射向 · 先射后移',1,8,{0:'JA',2:'A',4:'A',6:'LA',8:'A'},{
+    0:{x:0,bolts:[[1,0,-1,0,0]]},1:{bolts:[]},2:{x:0,m:2},6:{bolts:[[0,0,1,0,0]]}
+  },{x:1,z:0})
+  add('R1','B 镜与相邻墙都不可通行',2,14,{0:'W',2:'D',4:'W',6:'D',8:'W',10:'D',12:'W',14:'D'},{
+    0:{x:1,z:5,m:0},2:{x:1,m:0},14:{x:1,z:5,m:0}
+  },{x:1,z:5})
+  for (const [label,x,z] of [['A 镜',3,5],['中继站',5,3],['左塔',1,2]]) {
+    const key=label==='中继站'?'S':'W'
+    add('R1',label+' 禁止进入',2,1,{0:key},{0:{x,z,m:0}},{x,z})
+  }
+  add('R1','已毁塔让出通路',2,1,{0:'W'},{0:{x:1,z:1,m:2}},{x:1,z:2,b:[0,2]})
+  add('R1','空弹仍可走位转镜',2,2,{0:'IAQ',2:'SI'},{
+    0:{x:4,a:-1,ammo:0,f:0,q:10},2:{x:4,z:8,ammo:0,bolts:[]}
+  },{ammo:0})
+  add('R1','非法输入无副作用',1,1,{0:['','i','AA',null,7,{},' ','N','P','🏁']},{
+    0:{x:5,z:7,m:0,f:0,q:0,ammo:12,a:1}
+  })
+  add('R1','启动接口、非法关卡与多局隔离',1,0,{},{})
+
+  add('R2','借光 · 提前转镜满血过关',1,48,{...a,46:'Q'},{
+    10:{x:3,z:7,bolts:[[3,7,0,-1,0]]},
+    13:{bolts:[[2,2,-1,0,1]]},14:{log:firstHit,b:[0,1]},
+    45:{x:7,z:6,bolts:[[7,6,0,-1,0]]},
+    46:{a:-1,bolts:[[7,4,0,-1,0]]},47:{bolts:[[7,2,1,0,1]]},48:light
+  })
+  add('R2','教学直射消耗光弹但无法破盾',1,1,{0:'I'},{1:{ammo:11,b:[1,1],log:[],bolts:[]}},{x:1,z:4})
+  add('R2','第六次折射保留，第七次立即移除',1,1,{},{
+    1:{bolts:[[2,2,-1,0,6]]}
+  },{bolts:[[3,3,0,-1,5],[7,3,0,-1,6]]})
+  add('R2','两弹同格 · 前弹破塔后后弹穿过',1,1,{},{
+    1:{log:[[1,0,0]],b:[0,1],bolts:[[2,2,1,0,1]]}
+  },{bolts:[[1,3,0,-1,1],[0,2,1,0,1]]})
+  for (const sign of [1,-1]) {
+    const suffix=sign===1?'╲':'╱'
+    const incoming=[[3,3,0,-1,0],[3,1,0,1,0],[2,2,1,0,0],[4,2,-1,0,0]]
+    const left=[2,2,-1,0,1],right=[4,2,1,0,1],down=[3,3,0,1,1],up=[3,1,0,-1,1]
+    add('R2','同一子步四向入镜 '+suffix,1,1,{},{
+      1:{bolts:sign===1?[left,right,down,up]:[right,left,up,down]}
+    },{a:sign,bolts:incoming})
+  }
+
+  add('R3','晚一步转镜 · 右塔幸存',1,48,{...a,47:'Q'},{
+    45:{x:7,z:6},46:{a:1,bolts:[[7,4,0,-1,0]]},
+    47:{a:-1,bolts:[[7,2,-1,0,1]]},48:relay
+  })
+  for (let t=36;t<=48;t++) {
+    const orders={...a,[t]:(a[t]||'')+'Q'}
+    add('R3','A 镜窗口 · t='+t,1,48,orders,{48:t<=46?light:relay})
+  }
+  add('R3','先中中继 · 同子步停止后弹',1,1,{},{
+    1:{end:'relay',bolts:[[1,3,0,-1,1]],b:[1,0],log:[]}
+  },{b:[1,0],bolts:[[5,3,0,-1,0],[1,3,0,-1,1]]})
+  add('R3','两次移动分子步 · 后弹先到中继',1,1,{},{
+    1:{end:'relay',bolts:[[1,3,0,-1,1]],b:[1,0],log:[]}
+  },{b:[1,0],bolts:[[1,4,0,-1,1],[5,3,0,-1,0]]})
+  add('R3','第 180 步 · 最后一塔先于误伤、打击及超时',1,180,{},{
+    180:{end:'win',hp:1,axis:'x',lock:5,b:[0,0],log:[[180,0,0]],bolts:[[5,3,0,-1,0]]}
+  },{t:179,hp:1,b:[1,0],axis:'x',lock:5,bolts:[[1,3,0,-1,1],[5,3,0,-1,0]]})
+  add('R4','双折 · 四次破盾',2,46,b,{
+    9:{bolts:[[1,3,0,-1,2]]},10:{b:[1,2],log:[[10,0,1]]},
+    22:{ammo:6,x:3,z:6},23:{bolts:[[3,4,-1,0,1]]},24:{bolts:[[1,4,0,-1,2]]},
+    26:{b:[0,2]},35:{x:7,z:6,a:-1,m:37,q:45},40:{hp:2,b:[0,1]},46:dual
+  })
+  add('R4','主关直射、仅一次反射均无效',2,1,{},{
+    1:{b:[2,2],bolts:[],log:[]}
+  },{bolts:[[1,3,0,-1,0],[9,3,0,-1,1]]})
+  add('R4','一发多次反射只扣一点',2,1,{},{
+    1:{b:[1,2],bolts:[],log:[[1,0,1]]}
+  },{bolts:[[1,2,0,-1,5]]})
+  for (let at=12;at<=25;at++) {
+    const orders={...b}
+    delete orders[22]
+    orders[at]=(at===16?'W':'')+'I'
+    const victory=at>=22
+    const to=victory?46:80
+    const expected=victory?{...dual,log:[[10,0,1],[at+4,0,0],[40,1,1],[46,1,0]]}:loss
+    add('R4','第二发窗口 · t='+at,2,to,orders,{[to]:expected})
+  }
+  for (const [t,dz] of [[11,-1],[12,1],[23,1],[24,-1],[35,-1],[36,1]]) {
+    add('R4','B 镜到达时换向 · 第 '+t+' 步',2,t,{},{
+      [t]:{bolts:[[1,4+dz,0,dz,2]]}
+    },{t:t-1,bolts:[[2,4,-1,0,1]]})
+  }
+  add('R5','教学只开一枪 · 第 60 步损毁',1,60,{0:'I'},{
+    1:{ammo:11,bolts:[]},20:{axis:'z',lock:7},30:{hp:1,axis:'',lock:7},
+    50:{axis:'x',lock:5},60:{hp:0,ammo:11,b:[1,1],end:'hit',log:[]}
+  })
+  add('R5','第二发早一步 · 左塔余一，第 80 步损毁',2,80,{...b,21:'I',22:''},{
+    14:{axis:'z',lock:7},16:{z:6,lock:7},20:{hp:2,axis:''},
+    23:{bolts:[[1,4,0,1,2]]},24:{bolts:[[1,6,0,1,2]]},26:{b:[1,2]},
+    34:{axis:'x',lock:6},35:{x:7,lock:6},40:{hp:2,axis:''},
+    60:{hp:1},74:{axis:'x',lock:7},80:loss
+  })
+  add('R5','打击前一步离开 · 回避成功',2,20,{19:'W'},{
+    14:{axis:'z',lock:7},19:{z:6,lock:7},20:{hp:2,axis:'',lock:7}
+  })
+  add('R5','打击同号才移动 · 已受伤',2,21,{20:'W'},{20:{z:6,hp:1,axis:''}})
+  add('R5','离开又折返 · 锁定不跟随',1,30,{21:'W',29:'S'},{
+    21:{z:6,lock:7},29:{z:7,lock:7},30:{hp:1,axis:''}
+  })
+  add('R5','六轮避让 · 180 步满血超时',1,180,{25:'W',55:'A',85:'S',115:'D',145:'W',175:'A'},{
+    180:{x:4,z:6,hp:2,axis:'',lock:5,end:'time'}
+  })
+  add('R5','打击优先于超时',2,180,{},{
+    180:{end:'hit',hp:0,axis:'',lock:7}
+  },{t:179,hp:1,axis:'z',lock:7})
+  add('R5','弹药耗尽后仍可继续走位',2,50,{0:'K',6:'K',12:'K',16:'W',18:'K',24:'K',30:'K',35:'D',36:'K',42:'K',48:'IQD'},{
+    42:{ammo:0},48:{ammo:0,x:7,a:-1,f:48,hp:2},50:{end:'',hp:2}
+  })
+  function seal(obj) {
+    if (obj && typeof obj==='object') {
+      Object.freeze(obj)
+      Object.values(obj).forEach(seal)
+    }
+  }
+  seal(all)
+  if (typeof module!=='undefined' && module.exports) module.exports=all
+  else root.PrismFixtures=all
+})(globalThis)</script>
+<script>/* One comparison engine shared by the browser report and the offline Node runner. */
+(function (root) {
+  'use strict'
+  const node=typeof module!=='undefined' && module.exports
+  const oracle=node?require('./oracle.js'):root.PrismOracle
+  const fixtures=node?require('./fixtures.js'):root.PrismFixtures
+  const fields='h t x z hp ammo a b m f q bolts log axis lock end'.split(' ')
+  const copy=value=>JSON.parse(JSON.stringify(value))
+  function view(s) {
+    const out={}
+    for (const field of fields) {
+      let v=s[field]
+      if (field==='axis' && v===undefined) v=''
+      if (field==='lock' && v===undefined) v=null
+      out[field]=v
+    }
+    return out
+  }
+  function same(a,b) {
+    if (a===b) return true
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length!==b.length) return false
+    for (let i=0;i<a.length;i++) if (!same(a[i],b[i])) return false
+    return true
+  }
+  const valueOf=x=>x===undefined?'undefined':JSON.stringify(x)??String(x)
+  function runCase(api,c,trace=false) {
+    const report={id:c.id,group:c.group,name:c.name,h:c.h,pass:false,checks:0,expected:'',actual:'',first:null}
+    if (trace) report.trace=[]
+    let t=c.setup.t??0, phase='start'
+    const compare=(kind,want,got)=>{
+      report.checks++
+      if (same(want,got)) return
+      report.first={t,phase,field:kind,want:valueOf(want),got:valueOf(got)}
+      throw new Error('difference')
+    }
+    function step(want,got,action) {
+      phase=action
+      const w=view(want),g=view(got)
+      if (trace) report.trace.push([t,action,valueOf(w),valueOf(g)])
+      for (const field of fields) compare(field,w[field],g[field])
+    }
+    function anchor(want,got) {
+      const expected=c.fixed[t]
+      if (!expected) return
+      phase='固定检查点'
+      for (const [field,v] of Object.entries(expected)) {
+        if (!same(want[field],v))
+          throw new Error('独立模型与固定检查点冲突 '+c.id+' '+t+' '+field+' '+valueOf(want[field])+' vs '+valueOf(v))
+        compare(field,v,got[field])
+      }
+    }
+    try {
+      if (c.id==='R1-12') {
+        step(oracle.start(),api.start(),'start()')
+        for (const h of [0,3,-1,'1',false,null,1.5]) {
+          phase='start('+valueOf(h)+')'
+          let name='no exception'
+          try { api.start(h) } catch (e) { name=e.name }
+          compare('exception','RangeError',name)
+        }
+        const one=api.start(1), two=api.start(1)
+        one.b[0]=0
+        one.bolts.push([2,4,0,1,1])
+        one.log.push([1,0,0])
+        one.hp=0
+        step(oracle.start(1),two,'另一局未被污染')
+        step(oracle.start(1),api.start(1),'新开一局')
+      }
+      phase='start('+c.h+')'
+      const expected=oracle.start(c.h),actual=api.start(c.h)
+      step(expected,actual,phase)
+      if (Object.keys(c.setup).length) {
+        Object.assign(expected,copy(c.setup))
+        Object.assign(actual,copy(c.setup))
+        step(expected,actual,'布置边界状态')
+      }
+      for (;t<=c.to;t++) {
+        if (t>(c.setup.t??0)) {
+          phase='tick'
+          oracle.tick(expected)
+          api.tick(actual)
+          step(expected,actual,phase)
+        }
+        for (const key of c.orders[t]||[]) {
+          phase='act('+valueOf(key)+')'
+          const wanted=oracle.act(expected,key)
+          const accepted=api.act(actual,typeof key==='object'?copy(key):key)
+          compare('accepted',wanted,accepted)
+          step(expected,actual,phase+(accepted?' ✓':' ×'))
+        }
+        anchor(expected,actual)
+        if (expected.end || t===c.to) break
+      }
+      phase='终止步号'
+      compare('t',c.to,actual.t)
+      if (expected.end) {
+        for (const key of 'QDI') {
+          phase='终局 act('+key+')'
+          compare('accepted',false,api.act(actual,key))
+          step(expected,actual,phase)
+        }
+        phase='终局 tick'
+        api.tick(actual)
+        step(expected,actual,phase)
+      }
+      const signature=s=>valueOf([s.t,s.end||'active',s.hp,s.ammo,s.b,s.log])
+      report.expected=signature(expected)
+      report.actual=signature(actual)
+      report.pass=true
+    } catch (error) {
+      if (!report.first) report.first={t,phase,field:'执行',want:'无异常',got:String(error).slice(0,320)}
+      report.expected=report.first.want
+      report.actual=report.first.got
+    }
+    return report
+  }
+  function run(api) {
+    const results=fixtures.map(c=>runCase(api,c))
+    const groups=['R1','R2','R3','R4','R5'].map(id=>{
+      const cases=results.filter(item=>item.group===id)
+      const passed=cases.filter(x=>x.pass).length
+      return {id,passed,total:cases.length,points:passed===cases.length&&passed>0?2:0}
+    })
+    return {
+      total:results.length,passed:results.filter(x=>x.pass).length,
+      checks:results.reduce((n,x)=>n+x.checks,0),
+      rulePoints:groups.reduce((n,g)=>n+g.points,0),groups,results
+    }
+  }
+  const api=Object.freeze({run,runCase,fixtures,view})
+  if (node) module.exports=api
+  else root.PrismSuite=api
+})(globalThis)</script>
+<script>(function () {
+  'use strict'
+  const $=id=>document.getElementById(id)
+  const names=['控制与冷却','借光与反射','转镜与终局','双折与换向','扫射与时限']
+  let result
+  function item(tag,parent,text='',cls='') {
+    const n=document.createElement(tag)
+    n.textContent=text
+    if (cls) n.className=cls
+    parent.append(n)
+    return n
+  }
+  function filter() {
+    const hide=$('failOnly').checked
+    for (const row of $('rows').children) row.hidden=hide && row.dataset.pass==='true'
+    if (hide && result.passed===result.total) item('p',$('rows'),'没有失败的用例。','ok').dataset.empty='1'
+    if (!hide) $('rows').querySelector('[data-empty]')?.remove()
+  }
+  function expand(root,fixture) {
+    const report=PrismSuite.runCase(window.PrismRules,fixture,true)
+    const panel=item('div',root,'','data')
+    item('code',panel,'关卡 '+fixture.h+'　初态覆盖 '+JSON.stringify(fixture.setup))
+    item('code',panel,'输入 '+JSON.stringify(fixture.orders))
+    item('code',panel,'固定检查点 '+JSON.stringify(fixture.fixed))
+    if (report.first) item('code',panel,'首个偏差 '+JSON.stringify(report.first),'bad')
+    if (!report.trace.length) return
+    const handle=item('div',panel,'','scroll')
+    handle.tabIndex=0
+    const table=item('table',handle)
+    const head=item('tr',item('thead',table))
+    for (const name of ['步号 / 动作','独立预期','实测状态']) item('th',head,name)
+    const body=item('tbody',table)
+    for (const [t,op,want,got] of report.trace) {
+      const row=item('tr',body)
+      item('td',row,t+'　'+op)
+      item('code',item('td',row),want)
+      item('code',item('td',row),got,want===got?'':'bad')
+    }
+  }
+  function run() {
+    $('groups').replaceChildren()
+    $('rows').replaceChildren()
+    $('export').disabled=true
+    const score=$('total')
+    if (!window.PrismSuite) {
+      score.textContent='测试文件缺失，请重新解压。'
+      return
+    }
+    result=PrismSuite.run(window.PrismRules)
+    score.textContent=result.passed+' / '+result.total+' 用例通过　·　'+result.checks+
+      ' 次断言　·　规则分 '+result.rulePoints+' / 10'
+    score.className=result.passed===result.total?'ok':'bad'
+    result.groups.forEach((g,i)=>{
+      const block=item('div',$('groups'),'',g.points?'ok':'bad')
+      item('strong',block,g.id+'　'+names[i])
+      item('span',block,g.passed+' / '+g.total+' 通过　'+g.points+' 分')
+    })
+    result.results.forEach((r,i)=>{
+      const row=item('details',$('rows'))
+      row.dataset.pass=String(r.pass)
+      const title=item('summary',row,r.id+'　'+r.name+'　')
+      const msg=r.first?'首偏差在第 '+r.first.t+' 步 · '+r.first.phase+' / '+r.first.field:
+        '通过 · '+r.checks+' 次断言 · 无偏差'
+      item('span',title,msg,r.pass?'ok':'bad')
+      const group=item('div',row,'','compare')
+      item('code',group,'预期　'+r.expected)
+      item('code',group,'实测　'+r.actual,r.pass?'':'bad')
+      row.addEventListener('toggle',()=>{
+        if (row.open && !row.querySelector('.data')) expand(row,PrismSuite.fixtures[i])
+      })
+    })
+    filter()
+    $('export').disabled=false
+  }
+  $('failOnly').onchange=filter
+  $('again').onclick=run
+  $('export').onclick=()=>{
+    const blob=new Blob([JSON.stringify({name:document.title,...result},null,2)+'\n'],{type:'application/json'})
+    const ref=URL.createObjectURL(blob)
+    const a=document.createElement('a')
+    a.href=ref
+    a.download='prism-rule-report.json'
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(()=>URL.revokeObjectURL(ref),4000)
+  }
+  run()
+})()</script>
+</body></html>

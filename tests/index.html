@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>折光哨站 · 参考实现自动验收</title>
+  <link rel="stylesheet" href="checks.css">
+</head>
+<body>
+<main>
+<header>
+  <div><small>PRISM WATCH　/　RULE TESTS</small><h1>折光哨站 · 参考实现</h1></div>
+  <nav><button id="again">重新运行</button><button id="export" disabled>保存报告</button></nav>
+</header>
+<section class="summary" aria-label="规则测试概览">
+  <h2 id="total" role="status">正在加载。如果未出现结果，请确认工程已完整解压。</h2>
+  <div id="groups"></div>
+  <p>此页仅计算规则分。最终每组还须通过对应的 Agent 试玩，五组全过才计 10 分。</p>
+</section>
+<section>
+  <div class="bar"><h2>逐项核对</h2><label><input id="failOnly" type="checkbox"> 只看失败</label></div>
+  <p>末态依次为步号、结果、生命、弹药、左右塔耐久、命中日志。失败时直接显示首个不一致字段。展开条目可查看全部操作与逐步状态。</p>
+  <div id="rows"></div>
+</section>
+</main>
+<script src="../starter/maps.js"></script>
+<script src="../reference/rules.js"></script>
+<script src="oracle.js"></script>
+<script src="fixtures.js"></script>
+<script src="suite.js"></script>
+<script src="report.js"></script>
+</body></html>

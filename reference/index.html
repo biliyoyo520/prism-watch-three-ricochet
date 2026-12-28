@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+  <title>折光哨站 · Prism Watch</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg width="40" height="40" viewBox="0 0 42 42" aria-hidden="true" fill="none" stroke-width="3.3">
+        <path stroke="#51e9ce" d="M3 32 19 5h4l16 27H3Z"/>
+        <path stroke="#c1ff6b" d="M1 22h12l6-9 5 13h8"/>
+        <path stroke="#eaf7ff" d="m18 36 4-6m-2-5 5-7m1-2 4-6"/>
+      </svg>
+      <div><h1>折光哨站</h1><small>PRISM WATCH</small></div>
+    </div>
+    <nav aria-label="关卡"><button id="easy">01　借光</button><button id="hard">02　双折</button></nav>
+    <div class="actions">
+      <button id="demo" class="primary"><span aria-hidden="true">▶</span> 演示</button>
+      <button id="restart">重开 <kbd>R</kbd></button>
+      <button id="help" aria-label="操作说明">?</button>
+    </div>
+  </header>
+  <div id="fault" role="alert" hidden>场景尚未载入。请完整解压并使用支持 WebGL 2 的桌面浏览器。</div>
+  <div id="station">
+    <section class="display" aria-label="战场">
+      <div id="hud">
+        <div><span>生命</span><strong id="hp"></strong></div>
+        <div><span>弹药</span><strong id="ammo"></strong></div>
+        <div><span>左塔 / 右塔</span><strong id="towers"></strong></div>
+        <div><span>步数</span><strong id="tick"></strong><small> / 180</small></div>
+      </div>
+      <div id="dock">
+        <canvas id="battle" aria-label="三维试验场，坐标从左上角的零开始"></canvas>
+        <button id="resume" hidden>已暂停　·　继续 P</button>
+      </div>
+      <div id="strip"><b id="mode"></b><span id="hint" role="status"></span></div>
+    </section>
+    <aside>
+      <section id="mission" class="panel">
+        <div class="title"><h2 id="goal"></h2><span id="position"></span></div>
+        <p id="objective"></p>
+        <div id="mirrors"><span id="mA"></span><span id="mB"></span></div>
+        <div id="lock"></div>
+      </section>
+      <section id="controls" class="panel">
+        <div class="title">
+          <h2>操作台</h2>
+          <label><input id="practice" type="checkbox">单步</label>
+          <button id="pause">暂停 P</button>
+        </div>
+        <div class="pads">
+          <div><div class="cap">移动 <b id="moveCD"></b></div><div class="keys" id="move"></div></div>
+          <div><div class="cap">开火 <b id="fireCD"></b></div><div class="keys" id="fire"></div></div>
+        </div>
+        <button id="turn" data-key="Q">Q　同步转动 A 镜 <span id="turnCD"></span></button>
+        <div id="steps"><button id="one">N　走 1 步</button><button id="five">M　走 5 步</button></div>
+      </section>
+      <section class="panel" id="reports">
+        <div class="title"><h2>命中记录</h2><button id="review">回放与取证 ↘</button></div>
+        <ol id="hits"></ol>
+        <p id="event"></p>
+      </section>
+      <section id="quick" class="panel">
+        <div class="title"><h2>最近输入</h2><span id="travel"></span></div>
+        <div id="recent" aria-label="最近五组输入"></div>
+        <progress id="elapsed" aria-label="本局用时" max="180" value="0"></progress>
+      </section>
+    </aside>
+  </div>
+  <section id="archive" class="panel" tabindex="-1" aria-label="回放与取证">
+    <div class="title"><h2>回放与取证</h2><button id="return">回到战场 ↑</button></div>
+    <p>回放从初态重新演算。拖动时间线可检查某一步收完指令后的场景，按重开回到手玩。</p>
+    <div class="row">
+      <select id="route" aria-label="选择路线"></select>
+      <button id="load">播放路线</button>
+      <button id="replay">回放本局</button>
+      <button id="save">导出记录</button>
+      <button id="import">载入记录</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <button id="photo">保存战场图</button>
+    </div>
+    <div id="notice" role="status"></div>
+    <div class="row time">
+      <button id="back" aria-label="回退一步">−1</button>
+      <input type="range" id="seek" min="0" max="0" value="0" aria-label="回放步号">
+      <button id="next" aria-label="前进一步">+1</button>
+      <output id="at" for="seek"></output>
+    </div>
+    <div class="history">
+      <div><h3>输入序列</h3><p id="inputs"></p></div>
+      <div><h3>战场日志</h3><ol id="notes"></ol></div>
+    </div>
+  </section>
+  <footer><span>PRISM WATCH　/　1.0.0</span><span>Three.js r149　·　WebGL 2　·　100 ms / 步</span></footer>
+</main>
+<dialog id="manual" aria-labelledby="how">
+  <div class="title"><h2 id="how">操作说明</h2><button id="close">关闭</button></div>
+  <p>你的车在青色光环内。摧毁两座红塔，避开扫射，别打中金色中继站。每局最多 180 步，生命只有 2 点。</p>
+  <p><b>走位与射击</b>　W A S D 移动，I J K L 或方向键向上、左、下、右射击。Q 同转两面紫色 A 镜。对应冷却是 2、6、10 步。短按一次执行一次，三种动作可以同一步使用。</p>
+  <p><b>转镜</b>　先沿 x=3 移到镜子下方，向上发射。光弹每步飞两格，╲ 把向上的光折向左，╱ 折向右。蓝色 B 镜每 12 步翻转，抵达时的方向决定弹道。红色预警带锁定后先离开那一行或列。</p>
+  <p><b>精确练习</b>　开局勾选单步，按 N 走 1 步、M 走 5 步。手玩可先按键再走步。点击演示播放本关通关路线，单步时用 N 或 M 看下一段。P 暂停或继续，R 重开。实时模式切到后台会自动暂停。</p>
+  <p><b>回放</b>　下方可导入、导出 JSON 记录和保存 PNG 战场图。实时时打开说明、回看或载入文件会暂停。导入将替换当前局，载入前可先导出。仅处理本机文件。</p>
+</dialog>
+<script src="../starter/vendor/three.min.js"></script>
+<script src="../starter/maps.js"></script>
+<script src="../starter/models.js"></script>
+<script src="rules.js"></script>
+<script src="replay.js"></script>
+<script src="routes.js"></script>
+<script src="arena.js"></script>
+<script src="capture.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

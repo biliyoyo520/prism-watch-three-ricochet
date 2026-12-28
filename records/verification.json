@@ -1,0 +1,195 @@
+{
+  "version": "1.0.0",
+  "fixed": {
+    "total": 66,
+    "passed": 66,
+    "checks": 47572,
+    "rulePoints": 10,
+    "groups": [
+      {
+        "id": "R1",
+        "passed": 12,
+        "total": 12,
+        "points": 2
+      },
+      {
+        "id": "R2",
+        "passed": 6,
+        "total": 6,
+        "points": 2
+      },
+      {
+        "id": "R3",
+        "passed": 17,
+        "total": 17,
+        "points": 2
+      },
+      {
+        "id": "R4",
+        "passed": 23,
+        "total": 23,
+        "points": 2
+      },
+      {
+        "id": "R5",
+        "passed": 8,
+        "total": 8,
+        "points": 2
+      }
+    ]
+  },
+  "extended": {
+    "seed": 6204,
+    "placementCases": 3240,
+    "paths": 2048,
+    "commands": 276219,
+    "steps": 208552,
+    "outcomes": {
+      "win": 3,
+      "relay": 496,
+      "hit": 1323,
+      "time": 226
+    }
+  },
+  "records": {
+    "routes": 5,
+    "prefixes": 287,
+    "files": 5,
+    "rejected": 26
+  },
+  "detected": 22,
+  "mutations": [
+    {
+      "name": "move-short",
+      "by": "R1-02",
+      "t": 0,
+      "field": "m"
+    },
+    {
+      "name": "fire-late",
+      "by": "R1-01",
+      "t": 0,
+      "field": "f"
+    },
+    {
+      "name": "turn-early",
+      "by": "R1-02",
+      "t": 0,
+      "field": "q"
+    },
+    {
+      "name": "free-shot",
+      "by": "R1-01",
+      "t": 0,
+      "field": "ammo"
+    },
+    {
+      "name": "ignore-wall",
+      "by": "R1-01",
+      "t": 1,
+      "field": "bolts"
+    },
+    {
+      "name": "one-cell",
+      "by": "R1-01",
+      "t": 1,
+      "field": "bolts"
+    },
+    {
+      "name": "solid-wreck",
+      "by": "R1-09",
+      "t": 0,
+      "field": "accepted"
+    },
+    {
+      "name": "shield-off",
+      "by": "R2-02",
+      "t": 1,
+      "field": "b"
+    },
+    {
+      "name": "five-only",
+      "by": "R2-03",
+      "t": 1,
+      "field": "bolts"
+    },
+    {
+      "name": "seven-allowed",
+      "by": "R2-03",
+      "t": 1,
+      "field": "bolts"
+    },
+    {
+      "name": "no-flip",
+      "by": "R3-01",
+      "t": 47,
+      "field": "a"
+    },
+    {
+      "name": "safe-relay",
+      "by": "R3-01",
+      "t": 48,
+      "field": "end"
+    },
+    {
+      "name": "reverse-order",
+      "by": "R3-15",
+      "t": 1,
+      "field": "b"
+    },
+    {
+      "name": "advance-past-win",
+      "by": "R3-01",
+      "t": 48,
+      "field": "t"
+    },
+    {
+      "name": "main-weak",
+      "by": "R4-02",
+      "t": 1,
+      "field": "b"
+    },
+    {
+      "name": "B-early",
+      "by": "R4-13",
+      "t": 23,
+      "field": "bolts"
+    },
+    {
+      "name": "B-late",
+      "by": "R4-01",
+      "t": 24,
+      "field": "bolts"
+    },
+    {
+      "name": "lock-follows-car",
+      "by": "R5-02",
+      "t": 20,
+      "field": "hp"
+    },
+    {
+      "name": "column-first",
+      "by": "R5-01",
+      "t": 20,
+      "field": "axis"
+    },
+    {
+      "name": "immune",
+      "by": "R5-01",
+      "t": 30,
+      "field": "hp"
+    },
+    {
+      "name": "timeout-first",
+      "by": "R5-07",
+      "t": 180,
+      "field": "end"
+    },
+    {
+      "name": "timeout-late",
+      "by": "R5-06",
+      "t": 180,
+      "field": "end"
+    }
+  ]
+}

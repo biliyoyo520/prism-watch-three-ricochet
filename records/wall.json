@@ -1,0 +1,21 @@
+{
+  "format": "prism-watch/1",
+  "level": 1,
+  "until": 60,
+  "inputs": [
+    [
+      0,
+      "I"
+    ]
+  ],
+  "outcome": {
+    "end": "hit",
+    "hp": 0,
+    "ammo": 11,
+    "towers": [
+      1,
+      1
+    ],
+    "log": []
+  }
+}
